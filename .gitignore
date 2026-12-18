@@ -3,3 +3,5 @@ client/node_modules/
 client/dist/
 server/node_modules/
 server/.env
+
+server/e2e-test.js
