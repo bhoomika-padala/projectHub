@@ -53,7 +53,7 @@ async function seedUsers() {
       email: faculty2Email,
       passwordHash,
       role: 'faculty',
-      branch: 'Electronics',
+      branch: 'IT',
       year: 4
     });
     console.log('Created faculty 2:', faculty2.email);

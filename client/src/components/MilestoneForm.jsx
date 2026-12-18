@@ -14,8 +14,8 @@ export default function MilestoneForm({ teamId, onSuccess, onClose, initialData 
   const [templates, setTemplates] = useState([])
 
   useEffect(() => {
-    fetchTemplates()
-  }, [])
+    if (!editing) fetchTemplates()
+  }, [editing])
 
   const fetchTemplates = async () => {
     try {
@@ -40,11 +40,13 @@ export default function MilestoneForm({ teamId, onSuccess, onClose, initialData 
 
   const validate = () => {
     const newErrors = {}
-    if (!formData.title.trim()) newErrors.title = 'Title is required'
-    if (!formData.order || formData.order < 1) newErrors.order = 'Order must be >= 1'
-    if (!formData.dueDate) newErrors.dueDate = 'Due date is required'
-    if (editing && !formData.submissionLink) {
-      // For submission, link is required
+    if (!editing) {
+      if (!formData.title.trim()) newErrors.title = 'Title is required'
+      if (!formData.order || formData.order < 1) newErrors.order = 'Order must be >= 1'
+      if (!formData.dueDate) newErrors.dueDate = 'Due date is required'
+    }
+    if (!formData.submissionLink.trim()) {
+      newErrors.submissionLink = 'Submission link is required'
     }
     setErrors(newErrors)
     return Object.keys(newErrors).length === 0
@@ -57,7 +59,10 @@ export default function MilestoneForm({ teamId, onSuccess, onClose, initialData 
     setLoading(true)
     try {
       if (editing) {
-        await api.put(`/milestones/${initialData._id}`, formData)
+        await api.put(`/milestones/${initialData._id}/status`, {
+          status: 'submitted',
+          submissionLink: formData.submissionLink.trim(),
+        })
       } else {
         await api.post('/milestones/submit', { teamId, ...formData })
       }
@@ -109,6 +114,7 @@ export default function MilestoneForm({ teamId, onSuccess, onClose, initialData 
           onChange={handleChange}
           className={`form-input ${errors.title ? 'input-error' : ''}`}
           placeholder="e.g., Literature Review, System Design, Implementation"
+          disabled={editing}
         />
         {errors.title && <span className="form-error">{errors.title}</span>}
       </div>
@@ -123,6 +129,7 @@ export default function MilestoneForm({ teamId, onSuccess, onClose, initialData 
             onChange={handleChange}
             className={`form-input ${errors.order ? 'input-error' : ''}`}
             min="1"
+            disabled={editing}
           />
           {errors.order && <span className="form-error">{errors.order}</span>}
         </div>
@@ -135,26 +142,25 @@ export default function MilestoneForm({ teamId, onSuccess, onClose, initialData 
             value={formData.dueDate}
             onChange={handleChange}
             className={`form-input ${errors.dueDate ? 'input-error' : ''}`}
+            disabled={editing}
           />
           {errors.dueDate && <span className="form-error">{errors.dueDate}</span>}
         </div>
       </div>
 
-      {editing && (
-        <div className="form-group">
-          <label className="form-label">Submission Link *</label>
-          <input
-            type="url"
-            name="submissionLink"
-            value={formData.submissionLink}
-            onChange={handleChange}
-            className={`form-input ${errors.submissionLink ? 'input-error' : ''}`}
-            placeholder="https://github.com/... or https://drive.google.com/..."
-          />
-          {errors.submissionLink && <span className="form-error">{errors.submissionLink}</span>}
-          <small style={{ color: 'var(--gray-600)' }}>GitHub repo, Google Drive, or any accessible link</small>
-        </div>
-      )}
+      <div className="form-group">
+        <label className="form-label">Submission Link *</label>
+        <input
+          type="url"
+          name="submissionLink"
+          value={formData.submissionLink}
+          onChange={handleChange}
+          className={`form-input ${errors.submissionLink ? 'input-error' : ''}`}
+          placeholder="https://github.com/... or https://drive.google.com/..."
+        />
+        {errors.submissionLink && <span className="form-error">{errors.submissionLink}</span>}
+        <small style={{ color: 'var(--gray-600)' }}>GitHub repo, Google Drive, or any accessible link</small>
+      </div>
 
       {errors.submit && <div className="alert alert-error">{errors.submit}</div>}
 
@@ -165,7 +171,7 @@ export default function MilestoneForm({ teamId, onSuccess, onClose, initialData 
           </button>
         )}
         <button type="submit" className="btn btn-primary" disabled={loading}>
-          {loading ? 'Saving...' : (editing ? 'Update Milestone' : 'Submit Milestone')}
+          {loading ? 'Saving...' : 'Submit Milestone'}
         </button>
       </div>
     </form>

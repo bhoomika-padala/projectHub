@@ -37,9 +37,11 @@ const milestoneTemplateSchema = new mongoose.Schema({
   timestamps: true
 });
 
-// Sort milestones by order
-milestoneTemplateSchema.path('milestones').schema.pre('save', function(next) {
-  this.milestones.sort((a, b) => a.order - b.order);
+// Sort milestones by order before saving
+milestoneTemplateSchema.pre('save', function(next) {
+  if (Array.isArray(this.milestones)) {
+    this.milestones.sort((a, b) => a.order - b.order);
+  }
   next();
 });
 

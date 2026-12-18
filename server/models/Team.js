@@ -48,6 +48,26 @@ const teamSchema = new mongoose.Schema({
   abstract: {
     type: String,
     trim: true
+  },
+  domain: {
+    type: String,
+    trim: true
+  },
+  problemStatement: {
+    type: String,
+    trim: true
+  },
+  objectives: {
+    type: String,
+    trim: true
+  },
+  technologies: [{
+    type: String,
+    trim: true
+  }],
+  repositoryLink: {
+    type: String,
+    trim: true
   }
 }, {
   timestamps: true

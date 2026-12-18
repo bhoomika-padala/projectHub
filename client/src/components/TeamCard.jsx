@@ -71,6 +71,38 @@ export default function TeamCard({ team, showGuide = true, showActions = false, 
             <strong>Abstract:</strong> {team.abstract}
           </div>
         )}
+        {(team.domain || team.repositoryLink || (team.technologies && team.technologies.length > 0)) && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem', marginTop: '0.75rem', fontSize: '0.875rem' }}>
+            {team.domain && (
+              <div>
+                <strong>Domain:</strong> {team.domain}
+              </div>
+            )}
+            {team.technologies && team.technologies.length > 0 && (
+              <div>
+                <strong>Technologies:</strong> {team.technologies.join(', ')}
+              </div>
+            )}
+            {team.repositoryLink && (
+              <div>
+                <strong>Repo:</strong>{' '}
+                <a href={team.repositoryLink} target="_blank" rel="noreferrer">
+                  {team.repositoryLink}
+                </a>
+              </div>
+            )}
+          </div>
+        )}
+        {team.problemStatement && (
+          <div style={{ marginTop: '0.5rem', padding: '0.75rem', background: 'var(--gray-50)', borderRadius: 'var(--radius)', fontSize: '0.875rem', color: 'var(--gray-700)' }}>
+            <strong>Problem Statement:</strong> {team.problemStatement}
+          </div>
+        )}
+        {team.objectives && (
+          <div style={{ marginTop: '0.5rem', padding: '0.75rem', background: 'var(--gray-50)', borderRadius: 'var(--radius)', fontSize: '0.875rem', color: 'var(--gray-700)' }}>
+            <strong>Objectives:</strong> {team.objectives}
+          </div>
+        )}
       </div>
     </div>
   )

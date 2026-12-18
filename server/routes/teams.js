@@ -11,6 +11,17 @@ async function createNotification(userId, message, type) {
   await Notification.create({ user: userId, message, type });
 }
 
+// Helper: Normalize technologies from array or comma-separated string
+function parseTechnologies(value) {
+  if (Array.isArray(value)) {
+    return value.map(t => String(t).trim()).filter(Boolean);
+  }
+  if (typeof value === 'string') {
+    return value.split(',').map(t => t.trim()).filter(Boolean);
+  }
+  return [];
+}
+
 // GET /api/teams - Get all teams (role-filtered)
 router.get('/', authMiddleware, attachUser, async (req, res) => {
   try {
@@ -44,7 +55,19 @@ router.get('/', authMiddleware, attachUser, async (req, res) => {
 // POST /api/teams/create - Create a new team (students only)
 router.post('/create', authMiddleware, requireRole('student'), async (req, res) => {
   try {
-    const { name, branch, year, title, abstract, memberIds } = req.body;
+    const {
+      name,
+      branch,
+      year,
+      title,
+      abstract,
+      domain,
+      problemStatement,
+      objectives,
+      technologies,
+      repositoryLink,
+      memberIds
+    } = req.body;
 
     // Validate required fields
     if (!name || !branch || !year) {
@@ -57,6 +80,32 @@ router.post('/create', authMiddleware, requireRole('student'), async (req, res) 
       return res.status(400).json({ error: 'You are already a member of a team' });
     }
 
+    // Validate memberIds: dedupe, must exist, be students, not already in an active team
+    let validatedMemberIds = [];
+    if (memberIds && Array.isArray(memberIds) && memberIds.length > 0) {
+      if (memberIds.length > 3) {
+        return res.status(400).json({ error: 'Maximum 3 additional members (4 total including you)' });
+      }
+
+      const uniqueIds = [...new Set(memberIds.map(id => String(id).trim()).filter(Boolean))];
+
+      for (const memberId of uniqueIds) {
+        const member = await User.findById(memberId);
+        if (!member) {
+          return res.status(400).json({ error: `Member not found: ${memberId}` });
+        }
+        if (member.role !== 'student') {
+          return res.status(400).json({ error: `Member ${member.name} is not a student` });
+        }
+        const memberActiveTeam = await Team.findOne({ members: memberId, status: { $in: ['pending', 'approved'] } });
+        if (memberActiveTeam) {
+          return res.status(400).json({ error: `${member.name} is already in an active team` });
+        }
+      }
+
+      validatedMemberIds = uniqueIds;
+    }
+
     // Create team
     const joinCode = generateJoinCode();
     const team = await Team.create({
@@ -66,7 +115,12 @@ router.post('/create', authMiddleware, requireRole('student'), async (req, res) 
       year: parseInt(year),
       title: title?.trim(),
       abstract: abstract?.trim(),
-      members: [req.userId, ...(memberIds || [])],
+      domain: domain?.trim(),
+      problemStatement: problemStatement?.trim(),
+      objectives: objectives?.trim(),
+      technologies: technologies !== undefined ? parseTechnologies(technologies) : [],
+      repositoryLink: repositoryLink?.trim(),
+      members: [req.userId, ...validatedMemberIds],
       status: 'pending'
     });
 
@@ -86,7 +140,7 @@ router.post('/create', authMiddleware, requireRole('student'), async (req, res) 
 });
 
 // POST /api/teams/join - Join team with join code
-router.post('/join', authMiddleware, requireRole('student'), async (req, res) => {
+router.post('/join', authMiddleware, attachUser, requireRole('student'), async (req, res) => {
   try {
     const { joinCode } = req.body;
 
@@ -100,13 +154,13 @@ router.post('/join', authMiddleware, requireRole('student'), async (req, res) =>
       return res.status(404).json({ error: 'Invalid join code' });
     }
 
-    // Check if team is approved
-    if (team.status !== 'approved') {
-      return res.status(400).json({ error: 'Team is not yet approved' });
+    // Only pending teams can be joined
+    if (team.status !== 'pending') {
+      return res.status(400).json({ error: 'Only pending teams can be joined' });
     }
 
-    // Check if student is already in a team
-    const existingTeam = await Team.findOne({ members: req.userId, status: { $ne: 'rejected' } });
+    // Check if student is already in an active team
+    const existingTeam = await Team.findOne({ members: req.userId, status: { $in: ['pending', 'approved'] } });
     if (existingTeam) {
       return res.status(400).json({ error: 'You are already a member of a team' });
     }
@@ -139,6 +193,86 @@ router.post('/join', authMiddleware, requireRole('student'), async (req, res) =>
   } catch (err) {
     console.error('Join team error:', err);
     res.status(500).json({ error: 'Failed to join team' });
+  }
+});
+
+// PUT /api/teams/:id - Edit team fields (student member on pending team, or coordinator)
+router.put('/:id', authMiddleware, attachUser, async (req, res) => {
+  try {
+    const {
+      name,
+      projectTitle,
+      title,
+      abstract,
+      domain,
+      problemStatement,
+      objectives,
+      technologies,
+      repositoryLink
+    } = req.body;
+
+    const team = await Team.findById(req.params.id);
+    if (!team) {
+      return res.status(404).json({ error: 'Team not found' });
+    }
+
+    const isMember = team.members.some(m => m.toString() === req.userId.toString());
+    const isCoordinator = req.userRole === 'coordinator';
+
+    if (req.userRole === 'faculty') {
+      return res.status(403).json({ error: 'Faculty cannot edit team details' });
+    }
+
+    if (!isMember && !isCoordinator) {
+      return res.status(403).json({ error: 'Access denied' });
+    }
+
+    // Students can only edit their own team while it is still pending
+    if (!isCoordinator && team.status !== 'pending') {
+      return res.status(403).json({ error: 'Team can only be edited while pending' });
+    }
+
+    if (name !== undefined) {
+      const trimmed = String(name).trim();
+      if (trimmed.length < 2 || trimmed.length > 100) {
+        return res.status(400).json({ error: 'Team name must be 2-100 characters' });
+      }
+      team.name = trimmed;
+    }
+    // Accept both 'title' and 'projectTitle' (schema field is 'title')
+    if (title !== undefined || projectTitle !== undefined) {
+      const value = title !== undefined ? title : projectTitle;
+      team.title = value === null ? undefined : String(value).trim();
+    }
+    if (abstract !== undefined) {
+      team.abstract = abstract === null ? undefined : String(abstract).trim();
+    }
+    if (domain !== undefined) {
+      team.domain = domain === null ? undefined : String(domain).trim();
+    }
+    if (problemStatement !== undefined) {
+      team.problemStatement = problemStatement === null ? undefined : String(problemStatement).trim();
+    }
+    if (objectives !== undefined) {
+      team.objectives = objectives === null ? undefined : String(objectives).trim();
+    }
+    if (technologies !== undefined) {
+      team.technologies = technologies === null ? [] : parseTechnologies(technologies);
+    }
+    if (repositoryLink !== undefined) {
+      team.repositoryLink = repositoryLink === null ? undefined : String(repositoryLink).trim();
+    }
+
+    await team.save();
+
+    const populatedTeam = await Team.findById(team._id)
+      .populate('members', 'name email branch year')
+      .populate('guide', 'name email branch');
+
+    res.json(populatedTeam);
+  } catch (err) {
+    console.error('Update team error:', err);
+    res.status(500).json({ error: 'Failed to update team' });
   }
 });
 

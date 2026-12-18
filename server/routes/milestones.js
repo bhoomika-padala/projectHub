@@ -5,7 +5,7 @@ const Milestone = require('../models/Milestone');
 const Team = require('../models/Team');
 const User = require('../models/User');
 const { authMiddleware, requireRole, attachUser } = require('../middleware/auth');
-const { canTransitionFrom, isSubmitForGrading } = require('../services/milestoneService');
+const { canTransitionFrom } = require('../services/milestoneService');
 const Notification = require('../models/Notification');
 
 // Helper: Create notification
@@ -13,10 +13,13 @@ async function createNotification(userId, message, type) {
   await Notification.create({ user: userId, message, type });
 }
 
-// GET /api/milestones/templates - Get all active milestone templates
+// GET /api/milestones/templates - Active templates (coordinators can pass ?all=true)
 router.get('/templates', authMiddleware, async (req, res) => {
   try {
-    const templates = await MilestoneTemplate.find({ isActive: true })
+    const showAll = req.query.all === 'true' && req.userRole === 'coordinator';
+    const filter = showAll ? {} : { isActive: true };
+
+    const templates = await MilestoneTemplate.find(filter)
       .populate('createdBy', 'name email')
       .sort({ createdAt: -1 });
 
@@ -32,8 +35,8 @@ router.post('/templates', authMiddleware, requireRole('coordinator'), async (req
   try {
     const { name, milestones } = req.body;
 
-    if (!name || !milestones || !Array.isArray(milestones)) {
-      return res.status(400).json({ error: 'Template name and milestones array required' });
+    if (!name || !milestones || !Array.isArray(milestones) || milestones.length === 0) {
+      return res.status(400).json({ error: 'Template name and non-empty milestones array required' });
     }
 
     const template = await MilestoneTemplate.create({
@@ -49,18 +52,138 @@ router.post('/templates', authMiddleware, requireRole('coordinator'), async (req
   }
 });
 
+// PUT /api/milestones/templates/:id - Edit template (coordinator only)
+router.put('/templates/:id', authMiddleware, requireRole('coordinator'), async (req, res) => {
+  try {
+    const { name, milestones, isActive } = req.body;
+
+    const template = await MilestoneTemplate.findById(req.params.id);
+    if (!template) {
+      return res.status(404).json({ error: 'Template not found' });
+    }
+
+    if (name !== undefined) {
+      template.name = String(name).trim();
+    }
+    if (milestones !== undefined) {
+      if (!Array.isArray(milestones) || milestones.length === 0) {
+        return res.status(400).json({ error: 'Milestones must be a non-empty array' });
+      }
+      template.milestones = milestones;
+    }
+    if (isActive !== undefined) {
+      template.isActive = Boolean(isActive);
+    }
+
+    await template.save();
+    res.json(template);
+  } catch (err) {
+    console.error('Update template error:', err);
+    res.status(500).json({ error: 'Failed to update template' });
+  }
+});
+
+// PATCH /api/milestones/templates/:id/toggle - Activate/deactivate template (coordinator only)
+router.patch('/templates/:id/toggle', authMiddleware, requireRole('coordinator'), async (req, res) => {
+  try {
+    const template = await MilestoneTemplate.findById(req.params.id);
+    if (!template) {
+      return res.status(404).json({ error: 'Template not found' });
+    }
+
+    template.isActive = !template.isActive;
+    await template.save();
+
+    res.json(template);
+  } catch (err) {
+    console.error('Toggle template error:', err);
+    res.status(500).json({ error: 'Failed to toggle template status' });
+  }
+});
+
+// POST /api/milestones/apply-template - Generate team milestones from a template (coordinator only)
+router.post('/apply-template', authMiddleware, requireRole('coordinator'), async (req, res) => {
+  try {
+    const { teamId, templateId } = req.body;
+
+    if (!teamId || !templateId) {
+      return res.status(400).json({ error: 'teamId and templateId are required' });
+    }
+
+    const team = await Team.findById(teamId);
+    if (!team) {
+      return res.status(404).json({ error: 'Team not found' });
+    }
+    if (team.status !== 'approved') {
+      return res.status(400).json({ error: 'Can only apply templates to approved teams' });
+    }
+
+    const template = await MilestoneTemplate.findById(templateId);
+    if (!template) {
+      return res.status(404).json({ error: 'Template not found' });
+    }
+    if (!template.isActive) {
+      return res.status(400).json({ error: 'Cannot apply an inactive template' });
+    }
+
+    const existing = await Milestone.find({ team: teamId }).select('order');
+    const existingOrders = new Set(existing.map(m => m.order));
+
+    const toCreate = template.milestones
+      .filter(m => !existingOrders.has(m.order))
+      .sort((a, b) => a.order - b.order)
+      .map(m => ({
+        team: teamId,
+        template: template._id,
+        title: m.title.trim(),
+        order: m.order,
+        dueDate: new Date(m.defaultDueDate),
+        status: 'not_started'
+      }));
+
+    if (toCreate.length === 0) {
+      return res.status(400).json({ error: 'All milestones from this template already exist for the team' });
+    }
+
+    const created = await Milestone.insertMany(toCreate);
+
+    for (const memberId of team.members) {
+      await createNotification(
+        memberId,
+        `${created.length} milestone(s) from "${template.name}" have been assigned to your team`,
+        'approval_update'
+      );
+    }
+
+    if (team.guide) {
+      await createNotification(
+        team.guide,
+        `${created.length} milestone(s) from "${template.name}" have been assigned to team "${team.name}"`,
+        'approval_update'
+      );
+    }
+
+    const allMilestones = await Milestone.find({ team: teamId })
+      .populate('team', 'name')
+      .sort({ order: 1 });
+
+    res.status(201).json(allMilestones);
+  } catch (err) {
+    console.error('Apply template error:', err);
+    res.status(500).json({ error: 'Failed to apply template' });
+  }
+});
+
 // GET /api/milestones/team/:teamId - Get milestones for a team
 router.get('/team/:teamId', authMiddleware, attachUser, async (req, res) => {
   try {
     const { teamId } = req.params;
 
-    // Check access
     const team = await Team.findById(teamId);
     if (!team) {
       return res.status(404).json({ error: 'Team not found' });
     }
 
-    // Verify access
     const isMember = team.members.some(m => m.toString() === req.userId.toString());
     const isGuide = team.guide && team.guide.toString() === req.userId.toString();
     const isCoordinator = req.userRole === 'coordinator';
@@ -89,7 +212,6 @@ router.post('/submit', authMiddleware, requireRole('student'), async (req, res) 
       return res.status(400).json({ error: 'All fields required: teamId, title, order, dueDate, submissionLink' });
     }
 
-    // Verify team membership
     const team = await Team.findById(teamId);
     if (!team) {
       return res.status(404).json({ error: 'Team not found' });
@@ -100,13 +222,15 @@ router.post('/submit', authMiddleware, requireRole('student'), async (req, res) 
       return res.status(403).json({ error: 'You are not a member of this team' });
     }
 
-    // Check if milestone already exists for this team/order
+    if (team.status !== 'approved') {
+      return res.status(400).json({ error: 'Team must be approved before milestones can be submitted' });
+    }
+
     const existingMilestone = await Milestone.findOne({ team: teamId, order: parseInt(order) });
     if (existingMilestone) {
       return res.status(400).json({ error: 'Milestone for this order already exists' });
     }
 
-    // Create milestone with submitted status
     const milestone = await Milestone.create({
       team: teamId,
       title: title.trim(),
@@ -117,7 +241,6 @@ router.post('/submit', authMiddleware, requireRole('student'), async (req, res) 
       submittedAt: new Date()
     });
 
-    // Notify guide if assigned
     if (team.guide) {
       await createNotification(
         team.guide,
@@ -126,7 +249,6 @@ router.post('/submit', authMiddleware, requireRole('student'), async (req, res) 
       );
     }
 
-    // Notify coordinators
     const coordinators = await User.find({ role: 'coordinator' });
     for (const coord of coordinators) {
       await createNotification(
@@ -149,8 +271,7 @@ router.post('/submit', authMiddleware, requireRole('student'), async (req, res) 
 // PUT /api/milestones/:id/approve-reject - Approve/reject milestone (guide/coordinator)
 router.put('/:id/approve-reject', authMiddleware, requireRole('faculty', 'coordinator'), async (req, res) => {
   try {
-    const { action } = req.body; // 'approve' or 'reject'
-    const { feedback } = req.body;
+    const { action } = req.body;
 
     if (!['approve', 'reject'].includes(action)) {
       return res.status(400).json({ error: 'Action must be approve or reject' });
@@ -161,7 +282,6 @@ router.put('/:id/approve-reject', authMiddleware, requireRole('faculty', 'coordi
       return res.status(404).json({ error: 'Milestone not found' });
     }
 
-    // Check permissions
     const team = milestone.team;
     const isGuide = team.guide && team.guide.toString() === req.userId.toString();
     const isCoordinator = req.userRole === 'coordinator';
@@ -170,7 +290,6 @@ router.put('/:id/approve-reject', authMiddleware, requireRole('faculty', 'coordi
       return res.status(403).json({ error: 'Only assigned guide or coordinator can approve/reject' });
     }
 
-    // Validate status transition
     if (!canTransitionFrom(milestone.status, action === 'approve' ? 'approved' : 'rejected')) {
       return res.status(400).json({ error: `Cannot change status from ${milestone.status}` });
     }
@@ -178,7 +297,6 @@ router.put('/:id/approve-reject', authMiddleware, requireRole('faculty', 'coordi
     milestone.status = action === 'approve' ? 'approved' : 'rejected';
     await milestone.save();
 
-    // Notify team members
     for (const memberId of team.members) {
       await createNotification(
         memberId,
@@ -197,10 +315,10 @@ router.put('/:id/approve-reject', authMiddleware, requireRole('faculty', 'coordi
   }
 });
 
-// PUT /api/milestones/:id/status - Update milestone status (student: in_progress, guide/coordinator: other)
+// PUT /api/milestones/:id/status - Update milestone status (student: in_progress/submitted, guide/coordinator: other)
 router.put('/:id/status', authMiddleware, attachUser, async (req, res) => {
   try {
-    const { status } = req.body;
+    const { status, submissionLink } = req.body;
 
     if (!['not_started', 'in_progress', 'submitted', 'approved', 'rejected'].includes(status)) {
       return res.status(400).json({ error: 'Invalid status' });
@@ -211,7 +329,6 @@ router.put('/:id/status', authMiddleware, attachUser, async (req, res) => {
       return res.status(404).json({ error: 'Milestone not found' });
     }
 
-    // Check permissions
     const team = milestone.team;
     const isMember = team.members.some(m => m.toString() === req.userId.toString());
     const isGuide = team.guide && team.guide.toString() === req.userId.toString();
@@ -221,12 +338,38 @@ router.put('/:id/status', authMiddleware, attachUser, async (req, res) => {
       return res.status(403).json({ error: 'Access denied' });
     }
 
-    // Validate transition
+    if (req.userRole === 'student') {
+      if (!isMember) {
+        return res.status(403).json({ error: 'Access denied' });
+      }
+      if (['approved', 'rejected'].includes(status)) {
+        return res.status(403).json({ error: 'Only the assigned guide or coordinator can approve or reject milestones' });
+      }
+      if (!['in_progress', 'submitted'].includes(status)) {
+        return res.status(403).json({ error: 'Students can only set status to in_progress or submitted' });
+      }
+      if (team.status !== 'approved') {
+        return res.status(403).json({ error: 'Team must be approved before updating milestone status' });
+      }
+    }
+
+    if (req.userRole === 'faculty' && !isGuide) {
+      if (['approved', 'rejected'].includes(status)) {
+        return res.status(403).json({ error: 'Only the assigned guide or coordinator can approve or reject milestones' });
+      }
+    }
+
     if (!canTransitionFrom(milestone.status, status)) {
       return res.status(400).json({ error: `Cannot change status from ${milestone.status} to ${status}` });
     }
 
     milestone.status = status;
+    if (status === 'submitted') {
+      if (submissionLink) {
+        milestone.submissionLink = String(submissionLink).trim();
+      }
+      milestone.submittedAt = new Date();
+    }
     await milestone.save();
 
     const populatedMilestone = await Milestone.findById(milestone._id)

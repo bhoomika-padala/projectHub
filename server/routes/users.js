@@ -105,4 +105,17 @@ router.get('/all', authMiddleware, async (req, res) => {
     res.status(500).json({ error: 'Failed to get users' });
   }
 });
+// GET /api/users/students - List students for teammate selection (any authenticated user)
+router.get('/students', authMiddleware, async (req, res) => {
+  try {
+    const students = await User.find({ role: 'student' })
+      .select('_id name email branch year')
+      .sort({ name: 1 });
+
+    res.json(students);
+  } catch (err) {
+    console.error('Get students error:', err);
+    res.status(500).json({ error: 'Failed to get students list' });
+  }
+});
 module.exports = router;

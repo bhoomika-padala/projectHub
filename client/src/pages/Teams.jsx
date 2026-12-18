@@ -1,16 +1,16 @@
 import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 import api from '../services/api.js'
-import { Navbar, PageHeader, Card, TeamCard, TeamForm, Modal, Button, Alert, Badge } from '../components'
+import { Navbar, PageHeader, Card, TeamCard, TeamForm, Modal, Button, Alert } from '../components'
 
 export default function Teams() {
   const { user } = useAuth()
-  const navigate = useNavigate()
   const [teams, setTeams] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [showCreateModal, setShowCreateModal] = useState(false)
+  const [showEditModal, setShowEditModal] = useState(false)
+  const [editingTeam, setEditingTeam] = useState(null)
   const [showJoinModal, setShowJoinModal] = useState(false)
   const [joinCode, setJoinCode] = useState('')
   const [joinLoading, setJoinLoading] = useState(false)
@@ -39,19 +39,9 @@ export default function Teams() {
     try {
       const res = await api.get('/users/faculty')
       setFacultyUsers(res.data)
-    } catch (err) {
-      // Fallback: empty array, coordinator will need to know guide ID
-      console.log('Could not fetch faculty users for guide assignment')
+    } catch {
       setFacultyUsers([])
     }
-  }
-
-  const handleCreateTeam = async () => {
-    setShowCreateModal(true)
-  }
-
-  const handleJoinTeam = async () => {
-    setShowJoinModal(true)
   }
 
   const handleJoinSubmit = async (e) => {
@@ -73,6 +63,17 @@ export default function Teams() {
 
   const handleTeamCreated = () => {
     setShowCreateModal(false)
+    fetchTeams()
+  }
+
+  const openEditTeam = (team) => {
+    setEditingTeam(team)
+    setShowEditModal(true)
+  }
+
+  const handleTeamUpdated = () => {
+    setShowEditModal(false)
+    setEditingTeam(null)
     fetchTeams()
   }
 
@@ -133,7 +134,13 @@ export default function Teams() {
       <Navbar />
       <PageHeader
         title="Teams"
-        subtitle={user?.role === 'student' ? 'Create or join a project team' : user?.role === 'faculty' ? 'Teams you are guiding' : 'All project teams'}
+        subtitle={
+          user?.role === 'student'
+            ? 'Create or join a project team'
+            : user?.role === 'faculty'
+              ? 'Teams you are guiding'
+              : 'All project teams'
+        }
       />
 
       {(error || joinError) && <Alert variant="error" style={{ marginBottom: '1rem' }}>{error || joinError}</Alert>}
@@ -142,10 +149,10 @@ export default function Teams() {
         <h2 style={{ margin: 0 }}>{canManageTeams ? 'All Teams' : 'My Teams'}</h2>
         <div style={{ display: 'flex', gap: '0.5rem' }}>
           {canCreateTeam && (
-            <Button variant="primary" onClick={handleCreateTeam}>Create Team</Button>
+            <Button variant="primary" onClick={() => setShowCreateModal(true)}>Create Team</Button>
           )}
           {canCreateTeam && (
-            <Button variant="outline" onClick={handleJoinTeam}>Join Team</Button>
+            <Button variant="outline" onClick={() => setShowJoinModal(true)}>Join Team</Button>
           )}
         </div>
       </div>
@@ -167,20 +174,48 @@ export default function Teams() {
         </Card>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          {teams.map(team => (
-            <TeamCard
-              key={team._id}
-              team={team}
-              showGuide={true}
-              showActions={canManageTeams && team.status === 'pending'}
-              onAction={{ approve: handleApprove, reject: handleReject, assignGuide: handleAssignGuide }}
-            />
-          ))}
+          {teams.map((team) => {
+            const canEdit =
+              canManageTeams || (canCreateTeam && team.status === 'pending')
+            return (
+              <div key={team._id}>
+                <TeamCard
+                  team={team}
+                  showGuide={true}
+                  showActions={canManageTeams}
+                  onAction={{ approve: handleApprove, reject: handleReject, assignGuide: handleAssignGuide }}
+                />
+                {canEdit && (
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '-0.5rem', marginBottom: '0.5rem' }}>
+                    <Button variant="outline" size="sm" onClick={() => openEditTeam(team)}>
+                      Edit Project Details
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )
+          })}
         </div>
       )}
 
       <Modal isOpen={showCreateModal} onClose={() => setShowCreateModal(false)} title="Create New Team" size="lg">
         <TeamForm onSuccess={handleTeamCreated} onClose={() => setShowCreateModal(false)} />
+      </Modal>
+
+      <Modal
+        isOpen={showEditModal}
+        onClose={() => { setShowEditModal(false); setEditingTeam(null) }}
+        title="Edit Team & Project Details"
+        size="lg"
+      >
+        {editingTeam && (
+          <TeamForm
+            editing={true}
+            initialData={editingTeam}
+            onSuccess={handleTeamUpdated}
+            onClose={() => { setShowEditModal(false); setEditingTeam(null) }}
+          />
+        )}
       </Modal>
 
       <Modal isOpen={showJoinModal} onClose={() => setShowJoinModal(false)} title="Join Team" size="md">
@@ -218,7 +253,7 @@ export default function Teams() {
                 className="form-input"
               >
                 <option value="">-- Select a guide --</option>
-                {facultyUsers.map(faculty => (
+                {facultyUsers.map((faculty) => (
                   <option key={faculty._id} value={faculty._id}>
                     {faculty.name} ({faculty.email}){faculty.branch ? ` - ${faculty.branch}` : ''}
                   </option>

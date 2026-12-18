@@ -1,10 +1,18 @@
 const mongoose = require('mongoose');
 
 const reviewSchema = new mongoose.Schema({
+  team: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Team',
+    required: true
+  },
+  milestone: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Milestone'
+  },
   template: {
     type: mongoose.Schema.Types.ObjectId,
-    ref: 'MilestoneTemplate',
-    required: true
+    ref: 'MilestoneTemplate'
   },
   milestoneOrder: {
     type: Number,
@@ -41,7 +49,7 @@ const reviewSchema = new mongoose.Schema({
   timestamps: true
 });
 
-// Compound unique index for (template, milestoneOrder)
-reviewSchema.index({ template: 1, milestoneOrder: 1 }, { unique: true });
+// One review per team per milestone order
+reviewSchema.index({ team: 1, milestoneOrder: 1 }, { unique: true, sparse: true });
 
 module.exports = mongoose.model('Review', reviewSchema);

@@ -29,6 +29,15 @@ function canGradePresentation(milestone, userId, userRole) {
 function validateRubric(rubric, scores) {
   const errors = [];
 
+  // Reject duplicate criteria in submitted scores
+  const seen = new Set();
+  for (const score of scores) {
+    if (seen.has(score.criterion)) {
+      errors.push(`Duplicate score submitted for criterion: ${score.criterion}`);
+    }
+    seen.add(score.criterion);
+  }
+
   // Check all criteria are present in scores
   const missingCriteria = rubric.criteria.filter(criterion =>
     !scores.some(score => score.criterion === criterion.label)
@@ -63,12 +72,9 @@ function validateRubric(rubric, scores) {
   };
 }
 
-// Calculate final mark
+// Calculate final mark: guide 50% + presentation 50%, max 100
 function calculateFinalMark(guideScore, presentationScore) {
-  const guidePercentage = guideScore.total / 50; // Guide is 50%
-  const presentationPercentage = presentationScore.total / 50; // Presentation is 50%
-  const percentage = (guidePercentage + presentationPercentage) / 2;
-  return Math.round(percentage * 100);
+  return Math.round((guideScore.total * 0.5) + (presentationScore.total * 0.5));
 }
 
 // Helper function for team ownership check

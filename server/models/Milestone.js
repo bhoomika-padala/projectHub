@@ -6,6 +6,10 @@ const milestoneSchema = new mongoose.Schema({
     ref: 'Team',
     required: true
   },
+  template: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'MilestoneTemplate'
+  },
   title: {
     type: String,
     required: [true, 'Milestone title is required'],
