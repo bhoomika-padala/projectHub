@@ -1,4 +1,3 @@
-import { Link } from 'react-router-dom'
 
 const statusColors = {
   not_started: 'badge-gray',
@@ -18,7 +17,6 @@ const statusLabels = {
 
 export default function MilestoneCard({ milestone, showActions = false, onAction, isStudent = false }) {
   const isSubmitted = milestone.status === 'submitted'
-  const canSubmit = milestone.status === 'not_started' || milestone.status === 'in_progress'
 
   return (
     <div className="card" style={{ marginBottom: '1rem' }}>
@@ -38,7 +36,7 @@ export default function MilestoneCard({ milestone, showActions = false, onAction
             {onAction.reject && isSubmitted && (
               <button onClick={() => onAction.reject(milestone._id)} className="btn btn-danger btn-sm">Reject</button>
             )}
-            {onAction.grade && (milestone.status === 'approved' || milestone.status === 'submitted') && (
+            {onAction.grade && isSubmitted && (
               <button onClick={() => onAction.grade(milestone._id)} className="btn btn-primary btn-sm">Grade</button>
             )}
           </div>
@@ -69,11 +67,6 @@ export default function MilestoneCard({ milestone, showActions = false, onAction
               View Submission
             </a>
           </div>
-        )}
-        {isStudent && canSubmit && !milestone.submissionLink && (
-          <Link to={`/milestones/submit/${milestone._id}`} className="btn btn-primary">
-            Submit Milestone
-          </Link>
         )}
         {isStudent && isSubmitted && !milestone.submissionLink && (
           <div className="alert alert-info" style={{ marginTop: '0.5rem' }}>

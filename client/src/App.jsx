@@ -60,7 +60,7 @@ function App() {
       <Route
         path="/reviews"
         element={
-          <ProtectedRoute allowedRoles={['faculty', 'coordinator']}>
+          <ProtectedRoute>
             <Reviews />
           </ProtectedRoute>
         }

@@ -126,13 +126,25 @@ router.post('/apply-template', authMiddleware, requireRole('coordinator'), async
       return res.status(400).json({ error: 'Cannot apply an inactive template' });
     }
 
-    const existing = await Milestone.find({ team: teamId }).select('order');
-    const existingOrders = new Set(existing.map(m => m.order));
+    const existing = await Milestone.find({ team: teamId }).select('order template');
+    if (existing.length > 0) {
+      const differentTemplate = existing.some(
+        (m) => m.template && m.template.toString() !== templateId.toString()
+      );
+      const hasUntemplated = existing.some((m) => !m.template);
+      if (differentTemplate || hasUntemplated) {
+        return res.status(400).json({
+          error: 'This team already has milestones from a different template. Cannot mix templates.'
+        });
+      }
+    }
+
+    const existingOrders = new Set(existing.map((m) => m.order));
 
     const toCreate = template.milestones
-      .filter(m => !existingOrders.has(m.order))
+      .filter((m) => !existingOrders.has(m.order))
       .sort((a, b) => a.order - b.order)
-      .map(m => ({
+      .map((m) => ({
         team: teamId,
         template: template._id,
         title: m.title.trim(),
@@ -142,7 +154,11 @@ router.post('/apply-template', authMiddleware, requireRole('coordinator'), async
       }));
 
     if (toCreate.length === 0) {
-      return res.status(400).json({ error: 'All milestones from this template already exist for the team' });
+      // Safe retry of the same template: return existing milestones cleanly
+      const allMilestones = await Milestone.find({ team: teamId })
+        .populate('team', 'name')
+        .sort({ order: 1 });
+      return res.status(200).json(allMilestones);
     }
 
     const created = await Milestone.insertMany(toCreate);
@@ -173,7 +189,6 @@ router.post('/apply-template', authMiddleware, requireRole('coordinator'), async
     res.status(500).json({ error: 'Failed to apply template' });
   }
 });
-
 // GET /api/milestones/team/:teamId - Get milestones for a team
 router.get('/team/:teamId', authMiddleware, attachUser, async (req, res) => {
   try {
@@ -203,71 +218,12 @@ router.get('/team/:teamId', authMiddleware, attachUser, async (req, res) => {
   }
 });
 
-// POST /api/milestones/submit - Submit milestone (student only)
+// POST /api/milestones/submit - Disabled: milestones must come from coordinator-applied templates
 router.post('/submit', authMiddleware, requireRole('student'), async (req, res) => {
-  try {
-    const { teamId, title, order, dueDate, submissionLink } = req.body;
-
-    if (!teamId || !title || !order || !dueDate || !submissionLink) {
-      return res.status(400).json({ error: 'All fields required: teamId, title, order, dueDate, submissionLink' });
-    }
-
-    const team = await Team.findById(teamId);
-    if (!team) {
-      return res.status(404).json({ error: 'Team not found' });
-    }
-
-    const isMember = team.members.some(m => m.toString() === req.userId.toString());
-    if (!isMember) {
-      return res.status(403).json({ error: 'You are not a member of this team' });
-    }
-
-    if (team.status !== 'approved') {
-      return res.status(400).json({ error: 'Team must be approved before milestones can be submitted' });
-    }
-
-    const existingMilestone = await Milestone.findOne({ team: teamId, order: parseInt(order) });
-    if (existingMilestone) {
-      return res.status(400).json({ error: 'Milestone for this order already exists' });
-    }
-
-    const milestone = await Milestone.create({
-      team: teamId,
-      title: title.trim(),
-      order: parseInt(order),
-      dueDate: new Date(dueDate),
-      status: 'submitted',
-      submissionLink: submissionLink.trim(),
-      submittedAt: new Date()
-    });
-
-    if (team.guide) {
-      await createNotification(
-        team.guide,
-        `Team "${team.name}" submitted milestone "${title}"`,
-        'milestone_submission'
-      );
-    }
-
-    const coordinators = await User.find({ role: 'coordinator' });
-    for (const coord of coordinators) {
-      await createNotification(
-        coord._id,
-        `Team "${team.name}" submitted milestone "${title}"`,
-        'milestone_submission'
-      );
-    }
-
-    const populatedMilestone = await Milestone.findById(milestone._id)
-      .populate('team', 'name');
-
-    res.status(201).json(populatedMilestone);
-  } catch (err) {
-    console.error('Submit milestone error:', err);
-    res.status(500).json({ error: 'Failed to submit milestone' });
-  }
+  return res.status(403).json({
+    error: 'Students cannot create new milestones. Submit work against an existing milestone assigned by your coordinator.'
+  });
 });
-
 // PUT /api/milestones/:id/approve-reject - Approve/reject milestone (guide/coordinator)
 router.put('/:id/approve-reject', authMiddleware, requireRole('faculty', 'coordinator'), async (req, res) => {
   try {

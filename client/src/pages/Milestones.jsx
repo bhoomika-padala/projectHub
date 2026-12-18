@@ -278,7 +278,7 @@ export default function Milestones() {
                   <div key={milestone._id}>
                     <MilestoneCard
                       milestone={milestone}
-                      showActions={canApprove && (milestone.status === 'submitted' || milestone.status === 'approved')}
+showActions={canApprove && milestone.status === 'submitted'}
                       onAction={{ approve: handleApprove, reject: handleReject, grade: handleGrade }}
                       isStudent={isStudent}
                     />

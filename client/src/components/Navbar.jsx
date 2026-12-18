@@ -23,12 +23,10 @@ export default function Navbar() {
             {user?.role === 'coordinator' ? 'All Teams' : 'Teams'}
           </NavLink>
           <NavLink to="/milestones">Milestones</NavLink>
+          <NavLink to="/reviews">Reviews</NavLink>
 
           {(user?.role === 'faculty' || user?.role === 'coordinator') && (
-            <>
-              <NavLink to="/grading">Grading</NavLink>
-              <NavLink to="/reviews">Reviews</NavLink>
-            </>
+            <NavLink to="/grading">Grading</NavLink>
           )}
 
           {user?.role === 'student' && <NavLink to="/marks">Marks</NavLink>}

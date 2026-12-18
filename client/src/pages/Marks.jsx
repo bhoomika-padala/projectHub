@@ -12,12 +12,12 @@ const statusVariant = {
   rejected: 'danger',
 }
 function computeFinal(guide, presentation) {
-  if (!guide && !presentation) return null
-  const guidePct = guide ? (guide.total / 50) * 100 : null
-  const presPct = presentation ? (presentation.total / 50) * 100 : null
-  const parts = [guidePct, presPct].filter(v => v !== null)
-  if (parts.length === 0) return null
-  return Math.round(parts.reduce((a, b) => a + b, 0) / parts.length)
+  if (!guide || !presentation) return null
+  const guideMax = guide.rubric?.totalMarks || 50
+  const presMax = presentation.rubric?.totalMarks || 50
+  const guideWeighted = (guide.total / guideMax) * 50
+  const presWeighted = (presentation.total / presMax) * 50
+  return Math.round(guideWeighted + presWeighted)
 }
 
 function MarkSection({ label, mark }) {
