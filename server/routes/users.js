@@ -93,5 +93,16 @@ router.get('/faculty', authMiddleware, async (req, res) => {
     res.status(500).json({ error: 'Failed to get faculty list' });
   }
 });
-
+router.get('/all', authMiddleware, async (req, res) => {
+  if (req.userRole !== 'coordinator') {
+    return res.status(403).json({ error: 'Access denied' });
+  }
+  try {
+    const users = await User.find().select('-passwordHash').sort({ createdAt: -1 });
+    res.json(users);
+  } catch (err) {
+    console.error('Get all users error:', err);
+    res.status(500).json({ error: 'Failed to get users' });
+  }
+});
 module.exports = router;

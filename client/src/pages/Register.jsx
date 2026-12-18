@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 
 export default function Register() {
@@ -7,6 +7,7 @@ export default function Register() {
     name: '',
     email: '',
     password: '',
+    confirmPassword: '',
     branch: '',
     year: '',
   })
@@ -17,14 +18,53 @@ export default function Register() {
 
   const handleChange = (e) => {
     setForm({ ...form, [e.target.name]: e.target.value })
+    if (error) setError('')
   }
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+
+    const name = form.name.trim()
+    const email = form.email.trim()
+    const branch = form.branch.trim()
+    const year = form.year.trim()
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+    if (!name) {
+      setError('Full name is required.')
+      return
+    }
+    if (!emailRegex.test(email)) {
+      setError('Please enter a valid email address.')
+      return
+    }
+    if (form.password.length < 8) {
+      setError('Password must be at least 8 characters long.')
+      return
+    }
+    if (form.password !== form.confirmPassword) {
+      setError('Passwords do not match.')
+      return
+    }
+    if (!branch) {
+      setError('Branch is required.')
+      return
+    }
+    if (!year) {
+      setError('Year is required.')
+      return
+    }
+
     setError('')
     setLoading(true)
     try {
-      await register(form)
+      await register({
+        name,
+        email,
+        password: form.password,
+        branch,
+        year,
+      })
       navigate('/dashboard')
     } catch (err) {
       setError(err.response?.data?.error || err.response?.data?.message || 'Registration failed')
@@ -39,7 +79,7 @@ export default function Register() {
         <h1 className="auth-title">Register</h1>
         <p className="auth-subtitle">Create your ProjectHub account</p>
         {error && <div className="alert alert-error">{error}</div>}
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} noValidate>
           <div className="form-group">
             <label className="form-label">Name</label>
             <input
@@ -50,6 +90,7 @@ export default function Register() {
               onChange={handleChange}
               required
               autoComplete="name"
+              placeholder="e.g., Bhoomika Padala"
             />
           </div>
           <div className="form-group">
@@ -62,6 +103,7 @@ export default function Register() {
               onChange={handleChange}
               required
               autoComplete="email"
+              placeholder="you@example.com"
             />
           </div>
           <div className="form-group">
@@ -73,8 +115,23 @@ export default function Register() {
               value={form.password}
               onChange={handleChange}
               required
-              minLength={6}
+              minLength={8}
               autoComplete="new-password"
+              placeholder="At least 8 characters"
+            />
+          </div>
+          <div className="form-group">
+            <label className="form-label">Confirm Password</label>
+            <input
+              type="password"
+              name="confirmPassword"
+              className="form-input"
+              value={form.confirmPassword}
+              onChange={handleChange}
+              required
+              minLength={8}
+              autoComplete="new-password"
+              placeholder="Re-enter your password"
             />
           </div>
           <div className="form-group">
@@ -86,7 +143,7 @@ export default function Register() {
               value={form.branch}
               onChange={handleChange}
               required
-              placeholder="e.g., Computer Science"
+              placeholder="e.g., Information Technology"
             />
           </div>
           <div className="form-group">
@@ -105,6 +162,9 @@ export default function Register() {
             {loading ? 'Registering...' : 'Register'}
           </button>
         </form>
+        <p style={{ marginTop: '1rem', textAlign: 'center', fontSize: '0.9rem' }}>
+          Already have an account? <Link to="/login">Sign in</Link>
+        </p>
       </div>
     </div>
   )

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useAuth } from '../context/AuthContext.jsx'
 import api from '../services/api.js'
-import { Navbar, PageHeader, Card, Alert, Badge, Button } from '../components'
+import { Navbar, PageHeader, Card, Alert, Badge } from '../components'
 
 export default function Users() {
   const { user } = useAuth()
@@ -13,11 +13,10 @@ export default function Users() {
     try {
       setLoading(true)
       setError('')
-      // Try to get all users - this endpoint may not exist yet
       const res = await api.get('/users/all')
       setUsers(res.data)
     } catch (err) {
-      setError('User list endpoint not available. Contact admin to add /users/all endpoint or use database directly.')
+      setError(err.response?.data?.error || 'Failed to load users. Please try again.')
       setUsers([])
     } finally {
       setLoading(false)
@@ -81,7 +80,7 @@ export default function Users() {
             <div className="empty-state-icon" style={{ fontSize: '3rem' }}>👤</div>
             <h3 style={{ margin: '1rem 0 0.5rem' }}>No users found</h3>
             <p style={{ color: 'var(--gray-600)' }}>
-              {error || 'No users in the system or user list endpoint unavailable.'}
+              {error || 'No users found in the system.'}
             </p>
           </div>
         ) : (
@@ -116,31 +115,6 @@ export default function Users() {
             </table>
           </div>
         )}
-      </Card>
-
-      <Card>
-        <div className="card-header">
-          <h2 className="card-title">Note</h2>
-        </div>
-        <div style={{ padding: '1rem', color: 'var(--gray-600)', fontSize: '0.875rem' }}>
-          <p><strong>Missing endpoint:</strong> The <code>GET /api/users/all</code> endpoint does not exist yet on the server.</p>
-          <p>To enable full user management, add a route in <code>server/routes/users.js</code>:</p>
-          <pre style={{ background: 'var(--gray-100)', padding: '0.75rem', borderRadius: 'var(--radius)', overflow: 'auto', marginTop: '0.5rem' }}>
-{`// GET /api/users/all - Get all users (coordinator only)
-router.get('/all', authMiddleware, requireRole('coordinator'), async (req, res) => {
-  try {
-    const users = await User.find().select('-passwordHash').sort({ createdAt: -1 });
-    res.json(users);
-  } catch (err) {
-    console.error('Get all users error:', err);
-    res.status(500).json({ error: 'Failed to get users' });
-  }
-});`}
-          </pre>
-          <p style={{ marginTop: '0.5rem' }}>
-            Once added, the user list will populate automatically and can be used for guide assignment in Teams.
-          </p>
-        </div>
       </Card>
     </div>
   )
